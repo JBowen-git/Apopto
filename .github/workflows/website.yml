@@ -1,0 +1,110 @@
+name: Static Website
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment to deploy (staging serves apopto.net)
+        type: choice
+        options: [staging, production]
+        default: staging
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website-${{ inputs.environment || 'staging' }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || 'deploy' }}
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: us-east-2
+  TF_IN_AUTOMATION: "true"
+  TERRAFORM_VERSION: "1.16.5"
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - run: npm run stage:site
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+      - run: terraform fmt -check -recursive infra
+      - name: Validate app Terraform
+        run: |
+          terraform -chdir=infra/app init -backend=false -input=false -lockfile=readonly
+          terraform -chdir=infra/app validate
+      - name: Validate bootstrap Terraform
+        run: |
+          terraform -chdir=infra/bootstrap init -backend=false -input=false -lockfile=readonly
+          terraform -chdir=infra/bootstrap validate
+      - uses: actions/upload-artifact@v4
+        with:
+          name: static-site
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  deploy:
+    needs: validate
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      DEPLOYMENT_ENVIRONMENT: ${{ inputs.environment || 'staging' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: static-site
+          path: infra/app/.artifacts/site
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: ${{ env.AWS_REGION }}
+          role-to-assume: arn:aws:iam::543035741420:role/apopto-github-actions-terraform
+      - name: Confirm AWS account
+        run: test "$(aws sts get-caller-identity --query Account --output text)" = 543035741420
+      - name: Apply static hosting
+        working-directory: infra/app
+        run: |
+          terraform init -input=false -lockfile=readonly -backend-config="backends/${DEPLOYMENT_ENVIRONMENT}.hcl"
+          terraform plan -input=false -var-file="environments/${DEPLOYMENT_ENVIRONMENT}.tfvars" -out=website.tfplan
+          terraform apply -input=false website.tfplan
+      - name: Wait for CloudFront and invalidate cached pages
+        working-directory: infra/app
+        run: |
+          distribution_id="$(terraform output -raw cloudfront_distribution_id)"
+          domain_name="$(terraform output -raw cloudfront_distribution_domain_name)"
+          aws cloudfront wait distribution-deployed --id "$distribution_id"
+          invalidation_id="$(aws cloudfront create-invalidation --distribution-id "$distribution_id" --paths '/*' --query 'Invalidation.Id' --output text)"
+          aws cloudfront wait invalidation-completed --distribution-id "$distribution_id" --id "$invalidation_id"
+          echo "${DEPLOYMENT_ENVIRONMENT}: https://${domain_name}" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$DEPLOYMENT_ENVIRONMENT" = staging ]; then
+            echo "Custom domain: https://apopto.net (DNS must point at this distribution)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Verify deployed site
+        working-directory: infra/app
+        run: |
+          domain_name="$(terraform output -raw cloudfront_distribution_domain_name)"
+          curl --fail --silent --show-error --retry 5 "https://${domain_name}/" -o /tmp/apopto-home.html
+          rg 'data-prerender-path="/"' /tmp/apopto-home.html
+          status="$(curl --silent --show-error --retry 5 -o /tmp/apopto-404.html -w '%{http_code}' "https://${domain_name}/missing-page-deployment-check")"
+          test "$status" = 404
+          rg '<body></body>' /tmp/apopto-404.html
