@@ -182,7 +182,7 @@ data "aws_iam_policy_document" "website_deploy" {
   }
   statement {
     sid       = "ReadExistingContactIdentity"
-    actions   = ["ses:GetEmailIdentity"]
+    actions   = ["ses:GetEmailIdentity", "ses:ListTagsForResource"]
     resources = ["arn:aws:ses:us-east-1:${var.expected_aws_account_id}:identity/apopto.net"]
   }
 }
