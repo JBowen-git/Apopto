@@ -104,7 +104,7 @@ jobs:
         run: |
           domain_name="$(terraform output -raw cloudfront_distribution_domain_name)"
           curl --fail --silent --show-error --retry 5 "https://${domain_name}/" -o /tmp/apopto-home.html
-          rg 'data-prerender-path="/"' /tmp/apopto-home.html
+          grep -Fq 'data-prerender-path="/"' /tmp/apopto-home.html
           status="$(curl --silent --show-error --retry 5 -o /tmp/apopto-404.html -w '%{http_code}' "https://${domain_name}/missing-page-deployment-check")"
           test "$status" = 404
-          rg '<body></body>' /tmp/apopto-404.html
+          grep -Fq '<body></body>' /tmp/apopto-404.html
