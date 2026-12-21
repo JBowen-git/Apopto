@@ -1,6 +1,52 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createInfectionSchedule, getInfectionTime, getSpreadState } from '../src/spreadLogic.mjs'
+import { buildDuration, createMapRain, fallDuration, getCellRainStrength, getFallingLetterY, getSandSurface, rainStart, settleDuration } from '../src/mapRain.mjs'
+
+test('falling CIE builds the map from the bottom up and comes to rest', () => {
+  const cells = [{ x: 42, y: 0 }, { x: 42, y: 20 }, { x: 120, y: 0 }]
+  const { arrivals, fullTime } = createMapRain(cells)
+  assert.ok(arrivals[1].startsAt < arrivals[0].startsAt)
+  assert.ok(arrivals.every(({ startsAt }) => startsAt >= fallDuration && startsAt + settleDuration <= fullTime))
+  assert.notEqual(getFallingLetterY(fallDuration - 1, 0), null)
+  assert.equal(getFallingLetterY(fallDuration + buildDuration, 0), null)
+})
+
+test('the rising sand surface forms peaks and valleys and fills the map', () => {
+  const surfaces = Array.from({ length: 200 }, (_, column) => getSandSurface(column, 0.5))
+  assert.ok(Math.max(...surfaces) - Math.min(...surfaces) > 60)
+  for (const column of [0, 20, 70, 150]) {
+    assert.ok(getSandSurface(column, 0) >= 520)
+    assert.ok(getSandSurface(column, 1) <= 0)
+    for (let i = 1; i <= 100; i++) {
+      assert.ok(getSandSurface(column, i / 100) < getSandSurface(column, (i - 1) / 100))
+    }
+  }
+})
+
+test('falling characters move at a constant speed between drops', () => {
+  const column = 0
+  const start = rainStart(column) + 250
+  const first = getFallingLetterY(start, column)
+  const next = getFallingLetterY(start + 100, column)
+  assert.notEqual(first, null)
+  assert.notEqual(next, null)
+  assert.ok(Math.abs(next - first - 100 * 520 / fallDuration) < 1e-10)
+})
+
+test('the additional stream follows the first at the same steady speed', () => {
+  const column = 0
+  const firstStart = rainStart(column) + 250
+  const secondStart = firstStart + fallDuration / 2
+  assert.equal(getFallingLetterY(secondStart, column, 1), getFallingLetterY(firstStart, column))
+})
+
+test('falling streams light existing cells only near the falling position', () => {
+  assert.equal(getCellRainStrength(10, 1000, 4000, 109), 1)
+  assert.equal(getCellRainStrength(10, 1000, 4000, 150), 0)
+  assert.equal(getCellRainStrength(10, 1000, 4000, null), 0)
+  assert.equal(getCellRainStrength(10, 4000 + settleDuration, 4000, null), 1)
+})
 
 test('spread reaches every map cell from its earliest available carrier', () => {
   const cells = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 10, y: 0 }]
