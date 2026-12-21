@@ -3,7 +3,7 @@ import { HeroKeywords } from './HeroKeywords'
 
 export function Hero() {
   return (
-    <main className="home-main">
+    <main>
       <section className="hero" aria-labelledby="hero-title">
         <WorldMap />
         <div className="hero-content">
@@ -32,7 +32,6 @@ export function Hero() {
           <p className="hero-insight-copy">For investment, risk, and strategy teams, Mondium turns public information into structured, source-linked intelligence that people and systems can search and compare.</p>
         </aside>
       </section>
-      <section className="hero-continuation" aria-label="More from Mondium" />
     </main>
   )
 }

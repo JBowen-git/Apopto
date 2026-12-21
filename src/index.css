@@ -30,18 +30,14 @@ body {
   }
 }
 
-.home-main {
-  overflow-x: clip;
-}
-
 .hero {
   position: relative;
   min-height: calc(100svh - 80px);
+  overflow: hidden;
 }
 
 .hero-map {
   position: absolute;
-  z-index: 1;
   top: 60%;
   left: 65%;
   width: clamp(1000px, 125%, 2000px);
@@ -50,12 +46,6 @@ body {
   transform: translate(-50%, -50%);
   pointer-events: none;
   user-select: none;
-}
-
-.hero-continuation {
-  position: relative;
-  min-height: 70svh;
-  background: linear-gradient(to bottom, #0b2149 0, #1b242c 80px, #272829 200px);
 }
 
 .hero-map-image {

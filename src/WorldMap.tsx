@@ -30,8 +30,6 @@ export const WorldMap = memo(function WorldMap() {
       if (key) letters.set(key, { element, original: element.textContent ?? '' })
     })
     const activeLetters = new Map<string, string>()
-    let sectionBoundary = Infinity
-    let currentTime = 0
     const restoreLetter = (key: string) => {
       const letter = letters.get(key)
       if (!letter) return
@@ -42,7 +40,6 @@ export const WorldMap = memo(function WorldMap() {
 
     const draw = (elapsed: number) => {
       const time = Math.min(elapsed, fullTime)
-      currentTime = time
       const fallingPositions = Array.from({ length: 200 }, (_, x) => getFallingLetterY(time, x))
       const extraPositions = Array.from({ length: 200 }, (_, x) => x % 2 === 0 ? getFallingLetterY(time, x, 1) : null)
       const nextKeys = new Set<string>()
@@ -59,11 +56,10 @@ export const WorldMap = memo(function WorldMap() {
         const cieCharacter = getCieMapGlyph(mapCieStream, cell.x, cell.y)
         const character = time < startsAt && cieCharacter === ' ' ? cell.character : cieCharacter
         const letterOpacity = cell.opacity * (1 + strength)
-        const inContinuation = cell.y * 10 + 9 >= sectionBoundary
-        const signature = `${character}:${letterOpacity.toFixed(3)}:${strength.toFixed(2)}:${inContinuation}`
+        const signature = `${character}:${letterOpacity.toFixed(3)}:${strength.toFixed(2)}`
         if (activeLetters.get(key) === signature) continue
         letter.element.textContent = character
-        letter.element.style.fill = inContinuation ? '#fff' : `rgb(255, ${Math.round(255 - 133 * strength)}, ${Math.round(255 - 224 * strength)})`
+        letter.element.style.fill = `rgb(255, ${Math.round(255 - 133 * strength)}, ${Math.round(255 - 224 * strength)})`
         letter.element.style.fillOpacity = String(letterOpacity)
         activeLetters.set(key, signature)
       }
@@ -83,17 +79,6 @@ export const WorldMap = memo(function WorldMap() {
     let isAnimating = false
     let heroVisible = false
     let finished = false
-
-    const updateSectionBoundary = () => {
-      const mapBounds = map.getBoundingClientRect()
-      if (!mapBounds.height) return
-      sectionBoundary = (hero.getBoundingClientRect().bottom - mapBounds.top) / mapBounds.height * 520
-      draw(currentTime)
-    }
-    const resizeObserver = new ResizeObserver(updateSectionBoundary)
-    resizeObserver.observe(map)
-    resizeObserver.observe(hero)
-    updateSectionBoundary()
 
     const frame = (now: number) => {
       startTime ??= now
@@ -136,7 +121,6 @@ export const WorldMap = memo(function WorldMap() {
     document.addEventListener('visibilitychange', syncAnimation)
     return () => {
       observer.disconnect()
-      resizeObserver.disconnect()
       window.cancelAnimationFrame(animationFrame)
       for (const key of activeLetters.keys()) restoreLetter(key)
       motionPreference.removeEventListener('change', syncAnimation)
